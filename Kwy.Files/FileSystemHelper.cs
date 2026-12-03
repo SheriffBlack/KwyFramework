@@ -1,25 +1,25 @@
 ﻿namespace Kwy.Files;
 
 /// <summary>
-    /// 路径类型枚举
+/// 路径类型枚举
+/// </summary>
+public enum PathType
+{
+    /// <summary>
+    /// 无效路径
     /// </summary>
-    public enum PathType
-    {
-        /// <summary>
-        /// 无效路径
-        /// </summary>
-        Invalid,
+    Invalid,
 
-        /// <summary>
-        /// 文件夹
-        /// </summary>
-        Folder,
+    /// <summary>
+    /// 文件夹
+    /// </summary>
+    Folder,
 
-        /// <summary>
-        /// 文件
-        /// </summary>
-        File
-    }
+    /// <summary>
+    /// 文件
+    /// </summary>
+    File
+}
 
 
 /// <summary>
