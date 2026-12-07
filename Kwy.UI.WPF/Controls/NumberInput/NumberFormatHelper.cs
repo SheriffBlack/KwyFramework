@@ -146,201 +146,135 @@ public static class NumberFormatHelper
 
     private static void OnModeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (e.NewValue is not NumberFormatMode mode || mode == NumberFormatMode.None)
+        if (d is not FrameworkElement element || GetContentProperty(element) is not { } property)
             return;
 
-        var service = CreateService(mode);
+        var previousMode = (NumberFormatMode)e.OldValue;
+        var mode = (NumberFormatMode)e.NewValue;
 
-        switch (d)
-        {
-            case TextBlock tb:
-                ApplyToTextBlock(tb, service);
-                // 如果当前没有绑定，添加Loaded事件处理程序，在控件加载完成后再次尝试
-                tb.Loaded += (sender, args) => ApplyToTextBlock((TextBlock)sender, service);
-                break;
+        if (mode == NumberFormatMode.None)
+            element.Loaded -= OnElementLoaded;
+        else if (previousMode == NumberFormatMode.None && !element.IsLoaded)
+            element.Loaded += OnElementLoaded;
 
-            case TextBox box:
-                ApplyToTextBox(box, service);
-                // 如果当前没有绑定，添加Loaded事件处理程序，在控件加载完成后再次尝试
-                box.Loaded += (sender, args) => ApplyToTextBox((TextBox)sender, service);
-                break;
-
-            case Button button:
-                ApplyToButton(button, service);
-                // 如果当前没有绑定，添加Loaded事件处理程序，在控件加载完成后再次尝试
-                button.Loaded += (sender, args) => ApplyToButton((Button)sender, service);
-                break;
-
-        }
+        ApplyFormat(element, property, mode, previousMode);
     }
 
-    private static INumberFormatService CreateService(NumberFormatMode mode)
+    private static void OnElementLoaded(object sender, RoutedEventArgs e)
+    {
+        var element = (FrameworkElement)sender;
+        element.Loaded -= OnElementLoaded;
+
+        if (GetContentProperty(element) is { } property)
+            ApplyFormat(element, property, GetMode(element), NumberFormatMode.None);
+    }
+
+    private static DependencyProperty? GetContentProperty(FrameworkElement element)
+        => element switch
+        {
+            TextBlock => TextBlock.TextProperty,
+            TextBox => TextBox.TextProperty,
+            Button => ContentControl.ContentProperty,
+            _ => null
+        };
+
+    private static readonly SpaceNumberFormatService SpaceService = new();
+
+    private static INumberFormatService? CreateService(NumberFormatMode mode)
         => mode switch
         {
+            NumberFormatMode.None => null,
             NumberFormatMode.Culture => new CultureNumberFormatService(),
-            NumberFormatMode.Space => new SpaceNumberFormatService(),
+            NumberFormatMode.Space => SpaceService,
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null)
         };
 
-    private static void ApplyToTextBlock(TextBlock tb, INumberFormatService service)
+    private static void ApplyFormat(
+        FrameworkElement element, DependencyProperty property,
+        NumberFormatMode mode, NumberFormatMode previousMode)
     {
-        var binding = BindingOperations.GetBinding(tb, TextBlock.TextProperty);
-        if (binding == null)
-        {
-            // 如果没有绑定，直接格式化当前文本
-            tb.Text = service.Format(tb.Text);
-            return;
-        }
-
-        // 检查是否已经应用了格式化（避免重复应用）
-        if (binding.Converter is NumberDisplayConverter existingConverter)
-        {
-            // 如果已经应用了相同的格式化，直接返回
-            if (existingConverter.FormatService != null && existingConverter.FormatService.GetType() == service.GetType())
-            {
-                return;
-            }
-        }
-
-        var newBinding = new Binding
-        {
-            Path = binding.Path,
-            Converter = new NumberDisplayConverter
-            {
-                FormatService = service
-            }
-        };
-
-        // 复制原始绑定的所有属性
-        if (binding.Source != null)
-        {
-            newBinding.Source = binding.Source;
-        }
-        else if (!string.IsNullOrEmpty(binding.ElementName))
-        {
-            newBinding.ElementName = binding.ElementName;
-        }
-        else if (binding.RelativeSource != null)
-        {
-            newBinding.RelativeSource = binding.RelativeSource;
-        }
-        newBinding.Mode = binding.Mode;
-        newBinding.UpdateSourceTrigger = binding.UpdateSourceTrigger;
-        newBinding.StringFormat = binding.StringFormat;
-        newBinding.FallbackValue = binding.FallbackValue;
-        newBinding.TargetNullValue = binding.TargetNullValue;
-
-        BindingOperations.SetBinding(tb, TextBlock.TextProperty, newBinding);
-    }
-
-    private static void ApplyToTextBox(TextBox tb, INumberFormatService service)
-    {
-        // 1. 添加 Behavior
-        var behaviors = Interaction.GetBehaviors(tb);
-        if (!behaviors.OfType<NumericFormatBehavior>().Any())
-        {
-            behaviors.Add(new NumericFormatBehavior
-            {
-                FormatService = service
-            });
-        }
-
-        // 2. 处理 Binding Converter (确保 VM 的数据回写正确)
-        var binding = BindingOperations.GetBinding(tb, TextBox.TextProperty);
-        if (binding == null)
+        var binding = BindingOperations.GetBinding(element, property);
+        var converter = binding?.Converter as NumberDisplayConverter;
+        if (converter is not null && converter.Mode == mode)
             return;
 
-        // 检查是否已经应用了格式化（避免重复应用）
-        if (binding.Converter is NumberDisplayConverter existingConverter)
+        var service = CreateService(mode);
+        NumericFormatBehavior? behavior = null;
+        if (element is TextBox box)
         {
-            if (existingConverter.FormatService != null && existingConverter.FormatService.GetType() == service.GetType())
+            var behaviors = Interaction.GetBehaviors(box);
+            behavior = behaviors.OfType<NumericFormatBehavior>().FirstOrDefault();
+
+            if (service is null && behavior is not null)
             {
-                return;
+                behaviors.Remove(behavior);
+                behavior = null;
+            }
+            else if (service is not null && behavior is null)
+            {
+                behavior = new NumericFormatBehavior();
+                behaviors.Add(behavior);
+            }
+
+            if (behavior is not null)
+                behavior.FormatService = null;
+        }
+
+        try
+        {
+            if (converter is not null)
+            {
+                if (service is null)
+                {
+                    BindingOperations.SetBinding(element, property, converter.OriginalBinding);
+                }
+                else
+                {
+                    converter.Mode = mode;
+                    converter.FormatService = service;
+                    BindingOperations.GetBindingExpression(element, property)?.UpdateTarget();
+                }
+            }
+            else if (binding is not null && service is not null)
+            {
+                var formattedBinding = new Binding
+                {
+                    Path = binding.Path,
+                    Mode = binding.Mode,
+                    UpdateSourceTrigger = binding.UpdateSourceTrigger,
+                    StringFormat = binding.StringFormat,
+                    FallbackValue = binding.FallbackValue,
+                    TargetNullValue = binding.TargetNullValue,
+                    Converter = new NumberDisplayConverter
+                    {
+                        Mode = mode,
+                        OriginalBinding = binding,
+                        FormatService = service
+                    }
+                };
+
+                if (binding.Source != null)
+                    formattedBinding.Source = binding.Source;
+                else if (!string.IsNullOrEmpty(binding.ElementName))
+                    formattedBinding.ElementName = binding.ElementName;
+                else if (binding.RelativeSource != null)
+                    formattedBinding.RelativeSource = binding.RelativeSource;
+
+                BindingOperations.SetBinding(element, property, formattedBinding);
+            }
+            else if (!BindingOperations.IsDataBound(element, property) &&
+                     element.GetValue(property) is string text)
+            {
+                var raw = CreateService(previousMode)?.RemoveFormat(text) ?? text;
+                var formatted = service?.Format(raw) ?? raw;
+                if (formatted != text)
+                    element.SetCurrentValue(property, formatted);
             }
         }
-
-        var newBinding = new Binding
+        finally
         {
-            Path = binding.Path,
-            Converter = new NumberDisplayConverter
-            {
-                FormatService = service
-            }
-        };
-
-        // 复制原始绑定的所有属性
-        if (binding.Source != null)
-        {
-            newBinding.Source = binding.Source;
+            if (behavior is not null)
+                behavior.FormatService = service;
         }
-        else if (!string.IsNullOrEmpty(binding.ElementName))
-        {
-            newBinding.ElementName = binding.ElementName;
-        }
-        else if (binding.RelativeSource != null)
-        {
-            newBinding.RelativeSource = binding.RelativeSource;
-        }
-        newBinding.Mode = binding.Mode;
-        newBinding.UpdateSourceTrigger = binding.UpdateSourceTrigger;
-        newBinding.StringFormat = binding.StringFormat;
-        newBinding.FallbackValue = binding.FallbackValue;
-        newBinding.TargetNullValue = binding.TargetNullValue;
-
-        BindingOperations.SetBinding(tb, TextBox.TextProperty, newBinding);
-    }
-
-    private static void ApplyToButton(Button button, INumberFormatService service)
-    {
-        var binding = BindingOperations.GetBinding(button, ContentControl.ContentProperty);
-        if (binding == null)
-        {
-            // 如果没有绑定，直接格式化当前内容
-            if (button.Content is string contentStr)
-            {
-                button.Content = service.Format(contentStr);
-            }
-            return;
-        }
-
-        // 检查是否已经应用了格式化（避免重复应用）
-        if (binding.Converter is NumberDisplayConverter existingConverter)
-        {
-            // 如果已经应用了相同的格式化，直接返回
-            if (existingConverter.FormatService != null && existingConverter.FormatService.GetType() == service.GetType())
-            {
-                return;
-            }
-        }
-
-        var newBinding = new Binding
-        {
-            Path = binding.Path,
-            Converter = new NumberDisplayConverter
-            {
-                FormatService = service
-            }
-        };
-
-        // 复制原始绑定的所有属性
-        if (binding.Source != null)
-        {
-            newBinding.Source = binding.Source;
-        }
-        else if (!string.IsNullOrEmpty(binding.ElementName))
-        {
-            newBinding.ElementName = binding.ElementName;
-        }
-        else if (binding.RelativeSource != null)
-        {
-            newBinding.RelativeSource = binding.RelativeSource;
-        }
-        newBinding.Mode = binding.Mode;
-        newBinding.UpdateSourceTrigger = binding.UpdateSourceTrigger;
-        newBinding.StringFormat = binding.StringFormat;
-        newBinding.FallbackValue = binding.FallbackValue;
-        newBinding.TargetNullValue = binding.TargetNullValue;
-
-        BindingOperations.SetBinding(button, ContentControl.ContentProperty, newBinding);
     }
 }
