@@ -18,11 +18,11 @@ namespace Kwy.UI.WPF.Controls.NumberInput;
 
 <TextBlock
     Text="{Binding TotalCount}"
-    local:NumberFormatHelper.Mode="Underline" />
+    local:NumberFormatHelper.Mode="Space" />
 
  <TextBox
     Text="{Binding TotalCount, UpdateSourceTrigger=PropertyChanged}"
-    local:NumberFormatHelper.Mode="Underline" />
+    local:NumberFormatHelper.Mode="Space" />
 
  */
 
@@ -46,21 +46,21 @@ public static class NumberFormatHelper
     public enum NumberFormatMode
     {
         None,
-        Underline,     // 1_000_000
-        Culture        // 1,000,000
+        Culture = 2,   // 1,000,000
+        Space = 3      // 1 000 000
     }
 
     public interface INumberFormatService
     {
         /// <summary>
-        /// 原始数字字符串转为格式化显示，"1000" → "1,000"、"1000" → "1_000"
+        /// 原始数字字符串转为格式化显示，"1000" → "1,000"、"1000" → "1 000"
         /// </summary>
         /// <param name="raw"></param>
         /// <returns></returns>
         string Format(string raw);
 
         /// <summary>
-        /// 格式化字符串转回原始数字，"1,000" → "1000"、"1_000" → "1000"
+        /// 格式化字符串转回原始数字，"1,000" → "1000"、"1 000" → "1000"
         /// </summary>
         /// <param name="formatted"></param>
         /// <returns></returns>
@@ -108,34 +108,38 @@ public static class NumberFormatHelper
         }
     }
 
-    /// <summary>
-    /// 下划线格式实现
-    /// </summary>
-    public sealed class UnderlineNumberFormatService : INumberFormatService
+    private sealed class SpaceNumberFormatService : INumberFormatService
     {
         public string Format(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw))
                 return raw;
 
-            // 去掉已有分隔符（防止重复格式化）
-            raw = RemoveFormat(raw);
+            string value = RemoveFormat(raw);
+            int start = value[0] is '+' or '-' ? 1 : 0;
+            int end = start;
+            while (end < value.Length && char.IsAsciiDigit(value[end]))
+                end++;
 
-            // 直接处理字符串，避免数值类型溢出
-            var sb = new StringBuilder();
-            for (int i = 0; i < raw.Length; i++)
+            if (end - start <= 3)
+                return raw;
+
+            var formatted = new StringBuilder(value.Length);
+            formatted.Append(value.AsSpan(0, start));
+            for (int i = start; i < end; i++)
             {
-                if (i > 0 && (raw.Length - i) % 3 == 0)
-                    sb.Append("_");
+                if (i > start && (end - i) % 3 == 0)
+                    formatted.Append(' ');
 
-                sb.Append(raw[i]);
+                formatted.Append(value[i]);
             }
 
-            return sb.ToString();
+            formatted.Append(value.AsSpan(end));
+            return formatted.ToString();
         }
 
         public string RemoveFormat(string formatted)
-            => formatted?.Replace("_", "") ?? string.Empty;
+            => formatted?.Replace(" ", "") ?? string.Empty;
     }
 
     #endregion 数据结构定义
@@ -173,8 +177,8 @@ public static class NumberFormatHelper
     private static INumberFormatService CreateService(NumberFormatMode mode)
         => mode switch
         {
-            NumberFormatMode.Underline => new UnderlineNumberFormatService(),
             NumberFormatMode.Culture => new CultureNumberFormatService(),
+            NumberFormatMode.Space => new SpaceNumberFormatService(),
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null)
         };
 
@@ -339,6 +343,4 @@ public static class NumberFormatHelper
 
         BindingOperations.SetBinding(button, ContentControl.ContentProperty, newBinding);
     }
-
-
 }
