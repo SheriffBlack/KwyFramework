@@ -199,82 +199,99 @@ public static class NumberFormatHelper
             return;
 
         var service = CreateService(mode);
-        NumericFormatBehavior? behavior = null;
         if (element is TextBox box)
+            ApplyTextBoxFormat(box, property, mode, previousMode, binding, converter, service);
+        else
+            ApplyDisplayFormat(element, property, mode, previousMode, binding, converter, service);
+    }
+
+    // Keep the Behaviors assembly on the TextBox path, including during JIT compilation.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void ApplyTextBoxFormat(
+        TextBox box, DependencyProperty property, NumberFormatMode mode,
+        NumberFormatMode previousMode, Binding? binding,
+        NumberDisplayConverter? converter, INumberFormatService? service)
+    {
+        var behaviors = Interaction.GetBehaviors(box);
+        var behavior = behaviors.OfType<NumericFormatBehavior>().FirstOrDefault();
+
+        if (service is null && behavior is not null)
         {
-            var behaviors = Interaction.GetBehaviors(box);
-            behavior = behaviors.OfType<NumericFormatBehavior>().FirstOrDefault();
-
-            if (service is null && behavior is not null)
-            {
-                behaviors.Remove(behavior);
-                behavior = null;
-            }
-            else if (service is not null && behavior is null)
-            {
-                behavior = new NumericFormatBehavior();
-                behaviors.Add(behavior);
-            }
-
-            if (behavior is not null)
-                behavior.FormatService = null;
+            behaviors.Remove(behavior);
+            behavior = null;
         }
+        else if (service is not null && behavior is null)
+        {
+            behavior = new NumericFormatBehavior();
+            behaviors.Add(behavior);
+        }
+
+        if (behavior is not null)
+            behavior.FormatService = null;
 
         try
         {
-            if (converter is not null)
-            {
-                if (service is null)
-                {
-                    BindingOperations.SetBinding(element, property, converter.OriginalBinding);
-                }
-                else
-                {
-                    converter.Mode = mode;
-                    converter.FormatService = service;
-                    BindingOperations.GetBindingExpression(element, property)?.UpdateTarget();
-                }
-            }
-            else if (binding is not null && service is not null)
-            {
-                var formattedBinding = new Binding
-                {
-                    Path = binding.Path,
-                    Mode = binding.Mode,
-                    UpdateSourceTrigger = binding.UpdateSourceTrigger,
-                    StringFormat = binding.StringFormat,
-                    FallbackValue = binding.FallbackValue,
-                    TargetNullValue = binding.TargetNullValue,
-                    Converter = new NumberDisplayConverter
-                    {
-                        Mode = mode,
-                        OriginalBinding = binding,
-                        FormatService = service
-                    }
-                };
-
-                if (binding.Source != null)
-                    formattedBinding.Source = binding.Source;
-                else if (!string.IsNullOrEmpty(binding.ElementName))
-                    formattedBinding.ElementName = binding.ElementName;
-                else if (binding.RelativeSource != null)
-                    formattedBinding.RelativeSource = binding.RelativeSource;
-
-                BindingOperations.SetBinding(element, property, formattedBinding);
-            }
-            else if (!BindingOperations.IsDataBound(element, property) &&
-                     element.GetValue(property) is string text)
-            {
-                var raw = CreateService(previousMode)?.RemoveFormat(text) ?? text;
-                var formatted = service?.Format(raw) ?? raw;
-                if (formatted != text)
-                    element.SetCurrentValue(property, formatted);
-            }
+            ApplyDisplayFormat(box, property, mode, previousMode, binding, converter, service);
         }
         finally
         {
             if (behavior is not null)
                 behavior.FormatService = service;
+        }
+    }
+
+    private static void ApplyDisplayFormat(
+        FrameworkElement element, DependencyProperty property, NumberFormatMode mode,
+        NumberFormatMode previousMode, Binding? binding,
+        NumberDisplayConverter? converter, INumberFormatService? service)
+    {
+        if (converter is not null)
+        {
+            if (service is null)
+            {
+                BindingOperations.SetBinding(element, property, converter.OriginalBinding);
+            }
+            else
+            {
+                converter.Mode = mode;
+                converter.FormatService = service;
+                BindingOperations.GetBindingExpression(element, property)?.UpdateTarget();
+            }
+        }
+        else if (binding is not null && service is not null)
+        {
+            var formattedBinding = new Binding
+            {
+                Path = binding.Path,
+                Mode = binding.Mode,
+                UpdateSourceTrigger = binding.UpdateSourceTrigger,
+                StringFormat = binding.StringFormat,
+                FallbackValue = binding.FallbackValue,
+                TargetNullValue = binding.TargetNullValue,
+                Converter = new NumberDisplayConverter
+                {
+                    Mode = mode,
+                    OriginalBinding = binding,
+                    FormatService = service
+                }
+            };
+
+            if (binding.Source != null)
+                formattedBinding.Source = binding.Source;
+            else if (!string.IsNullOrEmpty(binding.ElementName))
+                formattedBinding.ElementName = binding.ElementName;
+            else if (binding.RelativeSource != null)
+                formattedBinding.RelativeSource = binding.RelativeSource;
+
+            BindingOperations.SetBinding(element, property, formattedBinding);
+        }
+        else if (!BindingOperations.IsDataBound(element, property) &&
+                 element.GetValue(property) is string text)
+        {
+            var raw = CreateService(previousMode)?.RemoveFormat(text) ?? text;
+            var formatted = service?.Format(raw) ?? raw;
+            if (formatted != text)
+                element.SetCurrentValue(property, formatted);
         }
     }
 }
