@@ -6,7 +6,7 @@ using static Kwy.UI.WPF.Controls.NumberInput.NumberFormatHelper;
 namespace Kwy.UI.WPF.Controls.NumberInput;
 
 /// <summary>
-/// TextBox Text 数字格式化行为 1000000 -> 1,000,000 / 1_000_000
+/// TextBox Text 数字格式化行为 1000000 -> 1,000,000 / 1 000 000
 /// </summary>
 internal sealed class NumericFormatBehavior : Behavior<TextBox>
 {
