@@ -9,6 +9,8 @@ namespace Kwy.UI.WPF.Controls.NumberInput;
 /// </summary>
 internal sealed class NumberDisplayConverter : IValueConverter
 {
+    public required Binding OriginalBinding { get; init; }
+    public NumberFormatMode Mode { get; set; }
     public INumberFormatService? FormatService { get; set; }
 
     public object? Convert(object value, Type targetType, object parameter, CultureInfo culture)
