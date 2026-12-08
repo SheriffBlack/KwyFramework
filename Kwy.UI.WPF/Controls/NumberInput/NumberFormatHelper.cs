@@ -1,4 +1,3 @@
-using Microsoft.Xaml.Behaviors;
 using System.Globalization;
 using System.Text;
 using System.Windows;
@@ -205,29 +204,33 @@ public static class NumberFormatHelper
             ApplyDisplayFormat(element, property, mode, previousMode, binding, converter, service);
     }
 
-    // Keep the Behaviors assembly on the TextBox path, including during JIT compilation.
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static readonly DependencyProperty TextBoxFormatterProperty =
+        DependencyProperty.RegisterAttached(
+            "TextBoxFormatter", typeof(NumericTextBoxFormatter), typeof(NumberFormatHelper));
+
     private static void ApplyTextBoxFormat(
         TextBox box, DependencyProperty property, NumberFormatMode mode,
         NumberFormatMode previousMode, Binding? binding,
         NumberDisplayConverter? converter, INumberFormatService? service)
     {
-        var behaviors = Interaction.GetBehaviors(box);
-        var behavior = behaviors.OfType<NumericFormatBehavior>().FirstOrDefault();
-
-        if (service is null && behavior is not null)
+        var formatter = (NumericTextBoxFormatter?)box.GetValue(TextBoxFormatterProperty);
+        if (service is null)
         {
-            behaviors.Remove(behavior);
-            behavior = null;
+            if (formatter is not null)
+            {
+                formatter.Detach(box);
+                box.ClearValue(TextBoxFormatterProperty);
+                formatter = null;
+            }
         }
-        else if (service is not null && behavior is null)
+        else if (formatter is null)
         {
-            behavior = new NumericFormatBehavior();
-            behaviors.Add(behavior);
+            formatter = new NumericTextBoxFormatter(box);
+            box.SetValue(TextBoxFormatterProperty, formatter);
         }
 
-        if (behavior is not null)
-            behavior.FormatService = null;
+        if (formatter is not null)
+            formatter.FormatService = null;
 
         try
         {
@@ -235,8 +238,8 @@ public static class NumberFormatHelper
         }
         finally
         {
-            if (behavior is not null)
-                behavior.FormatService = service;
+            if (formatter is not null)
+                formatter.FormatService = service;
         }
     }
 
